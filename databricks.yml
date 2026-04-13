@@ -1,0 +1,20 @@
+bundle:
+  name: flight-data-analysis
+
+resources:
+  pipelines:
+    flight_processing_pipeline:
+      name: "Flight Data Engineering"
+      target: "gold_layer_db"
+      libraries:
+        - notebook:
+            path: ./transformations/gold/flight_metrics.py
+      continuous: false
+
+  dashboards:
+    operational_dashboard:
+      display_name: "Real-time Flight Operations"
+      # This points to a JSON definition of your dashboard
+      # You can export your current dashboard to this path
+      file_path: ./dashboards/flight_ops.json
+      warehouse_id: ${var.warehouse_id}
