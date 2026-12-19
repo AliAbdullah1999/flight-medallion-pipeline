@@ -1,14 +1,26 @@
 # Flight Data Pipeline
 
-Databricks pipeline that pulls live aircraft positions from the
-[OpenSky Network](https://opensky-network.org/) API (plus CSV files from a
-volume), cleans them up and builds a few aggregate tables for a dashboard.
-Medallion layout, deployed with a Databricks Asset Bundle.
+An end to end data pipeline on Databricks that ingests live aircraft positions
+from the [OpenSky Network](https://opensky-network.org/) API, cleans and
+deduplicates them, and serves aggregate tables to a dashboard. It runs on a
+daily schedule and is deployed from this repo with a Databricks Asset Bundle.
 
-I built this to practise Lakeflow pipelines, Auto CDC and bundles on the
-Databricks Free Edition.
+**Stack:** Databricks (Free Edition), PySpark, Delta Lake, Lakeflow Declarative
+Pipelines, Auto Loader, Auto CDC, Lakeflow Jobs, Unity Catalog, AI/BI dashboards.
 
-## How it fits together
+## What it does
+
+- Pulls a snapshot of every aircraft OpenSky is tracking (around 12k per run)
+  through a custom PySpark streaming data source
+- Loads CSV flight files from a Unity Catalog volume with Auto Loader
+- Merges both sources into one table holding the latest state of each
+  aircraft, using Auto CDC (Delta MERGE, SCD type 1)
+- Keeps the full history of position reports in a second, append only table
+- Enforces data quality with pipeline expectations
+- Builds gold tables for the dashboard
+- Runs every morning as a Lakeflow Job, with an email if anything fails
+
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -33,59 +45,71 @@ flowchart LR
     g3 --> d
 ```
 
-Each layer gets its own schema: `flights_bronze`, `flights_silver`, `flights_gold`.
+Each layer has its own schema: `flights_bronze`, `flights_silver` and `flights_gold`.
 
-**Bronze** is the raw data.
+### Bronze
 
-- `bronze_flights` comes from a small custom PySpark data source that calls
-  OpenSky's `/states/all` endpoint. One pipeline run = one snapshot, roughly
-  12k aircraft.
-- `bronze_flights_csv` is Auto Loader reading `/Volumes/workspace/default/flight_csv/`.
+Raw data with no changes.
 
-**Silver** is where the cleaning happens. Both bronze tables go through a view
-that renames `icao24` to `aircraft_id` and adds `flight_phase`
-(ground / climbing / descending / cruising) and `hour_of_day`. From there:
+| Table | Source |
+|---|---|
+| `bronze_flights` | OpenSky `/states/all`, one snapshot per pipeline run |
+| `bronze_flights_csv` | CSV files in `/Volumes/workspace/default/flight_csv/` |
 
-- `silver_flights` keeps only the latest row per aircraft. This is Auto CDC
-  (a Delta MERGE under the hood, SCD type 1) keyed on `aircraft_id` and
-  ordered by `time_position`.
-- `silver_flight_events` keeps every report, append only.
+OpenSky limits anonymous callers, so the data source never calls the API more
+than once a minute and fails the run cleanly if the limit is hit.
 
-Expectations drop rows with missing or impossible coordinates, negative
-velocity, altitude under -500 m, or no aircraft id / country. Missing callsign
-or timestamps are only flagged.
+### Silver
 
-**Gold** reads from `silver_flight_events`, so the numbers are position
-reports and not distinct aircraft.
+Both bronze tables pass through a view that renames `icao24` to `aircraft_id`
+and adds two columns: `flight_phase` (ground, climbing, descending or cruising,
+worked out from `on_ground` and `vertical_rate`) and `hour_of_day`.
 
-- `gold_flights_summary` - one row of overall totals
-- `gold_flights_by_country` - per origin country
-- `gold_flights_by_hour` - per hour of day (UTC)
-- `hourly_flight_stats` - streaming, 1 hour windows by phase and country
+| Table | What it holds |
+|---|---|
+| `silver_flights` | Latest known state of each aircraft. Auto CDC keyed on `aircraft_id`, ordered by `time_position`. |
+| `silver_flight_events` | Every position report, append only. |
 
-The first three are materialized views and feed the dashboard.
+Quality rules on both tables:
 
-## Job
+- dropped: missing or out of range coordinates, negative velocity, altitude
+  below -500 m, missing aircraft id or country
+- flagged but kept: missing callsign, `last_contact` or `time_position`
 
-`Daily flight refresh` runs at 7am Asia/Karachi. It runs the pipeline, then
-refreshes the dashboard if the pipeline succeeded. Failures send an email to
-whoever deployed the bundle.
+### Gold
 
-## Layout
+Built from `silver_flight_events`, so counts are position reports.
+
+| Table | Type | What it holds |
+|---|---|---|
+| `gold_flights_summary` | materialized view | overall totals, velocity and altitude stats |
+| `gold_flights_by_country` | materialized view | the same per origin country |
+| `gold_flights_by_hour` | materialized view | the same per hour of day (UTC) |
+| `hourly_flight_stats` | streaming table | reports and average altitude in 1 hour windows, by phase and country |
+
+## Orchestration
+
+The `Daily flight refresh` job runs at 7am Asia/Karachi with two tasks:
+
+1. `refresh_pipeline` runs a pipeline update
+2. `refresh_dashboard` refreshes the dashboard, only if the first task succeeded
+
+## Project structure
 
 ```
-databricks.yml              pipeline, job, dashboard, schemas, targets
-transformations/bronze/     the OpenSky source and the CSV loader
-transformations/silver/     cleaning, quality rules, both silver tables
-transformations/gold/       one file per gold table
+databricks.yml              pipeline, job, dashboard, schemas and targets
+transformations/
+  bronze/                   OpenSky data source, CSV loader
+  silver/                   cleaning, quality rules, both silver tables
+  gold/                     one file per gold table
 dashboards/                 dashboard definition
-Exploration/                scratch notebook for poking at the tables
+Exploration/                notebook for looking at the tables
 ```
 
 ## Running it
 
-Needs the [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html)
-and a workspace with Unity Catalog and serverless.
+You need the [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html)
+and a workspace with Unity Catalog and serverless compute.
 
 ```bash
 databricks auth login --host <your-workspace-url>
@@ -95,22 +119,19 @@ databricks bundle deploy -t dev
 databricks bundle run daily_flight_refresh -t dev
 ```
 
-If you're using your own workspace, change `host` under `targets` and the
-`warehouse_id` / `catalog` defaults in `databricks.yml` first.
+Change `host` under `targets` and the `warehouse_id` and `catalog` defaults in
+`databricks.yml` to match your workspace first.
 
-There are two targets. `dev` is the default: everything gets a `[dev <user>]`
-prefix, schemas become `dev_<user>_flights_bronze` etc, and the schedule is
-paused. `prod` uses the plain schema names and the schedule is live.
+| Target | Schemas | Schedule |
+|---|---|---|
+| `dev` (default) | `dev_<user>_flights_bronze`, `_silver`, `_gold` | paused |
+| `prod` | `flights_bronze`, `flights_silver`, `flights_gold` | active |
 
-The schema names are passed to the pipeline as configuration
-(`flights.bronze_schema`, ...), which is how the same code works in both.
+The schema names are passed to the pipeline as configuration, so the same code
+runs in both targets and the dashboard always reads its own target's gold schema.
 
-## Things to know
+## Next steps
 
-- A daily run means one snapshot a day, so `gold_flights_by_hour` is mostly a
-  single hour. Schedule it more often if you want that chart to be useful.
-- OpenSky rate limits anonymous users. The source won't call it more than
-  once a minute and the run fails on a 429.
-- If a batch gets replayed after a failure it loads the current snapshot, not
-  the one it originally had. OpenSky doesn't give out history without an account.
-- No tests yet.
+- Run the job hourly so the by hour table covers the whole day
+- Unit tests for the flight phase logic
+- CI to validate and deploy the bundle on push
