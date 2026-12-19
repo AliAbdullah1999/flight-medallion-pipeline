@@ -129,9 +129,3 @@ Change `host` under `targets` and the `warehouse_id` and `catalog` defaults in
 
 The schema names are passed to the pipeline as configuration, so the same code
 runs in both targets and the dashboard always reads its own target's gold schema.
-
-## Next steps
-
-- Run the job hourly so the by hour table covers the whole day
-- Unit tests for the flight phase logic
-- CI to validate and deploy the bundle on push
