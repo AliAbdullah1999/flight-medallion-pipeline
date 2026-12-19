@@ -49,7 +49,6 @@ resources:
       schedule:
         quartz_cron_expression: "0 0 7 * * ?"
         timezone_id: Asia/Karachi
-        pause_status: UNPAUSED
       email_notifications:
         on_failure:
           - ${workspace.current_user.userName}
