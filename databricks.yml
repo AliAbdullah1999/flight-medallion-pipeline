@@ -27,7 +27,7 @@ resources:
 
   pipelines:
     flight_processing_pipeline:
-      name: "Flight data pipeline"
+      name: "Flight medallion pipeline"
       catalog: ${var.catalog}
       # default only, every table sets its own schema from the config below
       schema: ${resources.schemas.silver.name}
