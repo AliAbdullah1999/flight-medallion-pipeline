@@ -12,8 +12,10 @@ def hourly_flight_stats():
     - Average altitude per flight phase
     - Regional distribution
     """
+    # Reads the append-only events table, so every position report is counted.
+    # (silver_flights is rewritten by MERGE and holds only the latest row per aircraft.)
     return (
-        dp.read("silver_flights")
+        spark.readStream.table("silver_flight_events")
         .withWatermark("time_position", "2 hours")
         .groupBy(
             window(col("time_position"), "1 hour"),

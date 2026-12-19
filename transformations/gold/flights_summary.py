@@ -14,7 +14,7 @@ def gold_flights_summary():
     - Flight phase distribution
     - Geographic coverage
     """
-    df = spark.read.table("silver_flights")
+    df = spark.read.table("silver_flight_events")
     
     return df.agg(
         count("*").alias("total_events"),

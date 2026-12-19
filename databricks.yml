@@ -1,20 +1,76 @@
 bundle:
   name: flight-data-analysis
 
+variables:
+  warehouse_id:
+    description: SQL warehouse the dashboard runs on
+    default: c7e13cfddfead2b0 # Serverless Starter Warehouse
+  schema:
+    description: Schema in the workspace catalog that the pipeline writes to
+    default: default
+
 resources:
   pipelines:
     flight_processing_pipeline:
-      name: "Flight Data Engineering"
-      target: "gold_layer_db"
-      libraries:
-        - notebook:
-            path: ./transformations/gold/flight_metrics.py
+      name: "Flight data pipeline"
+      catalog: workspace
+      schema: ${var.schema}
+      serverless: true
+      photon: true
       continuous: false
+      libraries:
+        # Every .py under transformations/ (bronze, silver, gold)
+        - glob:
+            include: ./transformations/**
+
+  jobs:
+    daily_flight_refresh:
+      name: "Daily flight refresh"
+      # Every day at 07:00 Pakistan time. Quartz cron: sec min hour day month weekday.
+      schedule:
+        quartz_cron_expression: "0 0 7 * * ?"
+        timezone_id: Asia/Karachi
+        pause_status: UNPAUSED
+      # Email whoever deployed the bundle when a run fails.
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+      tasks:
+        # 1. Run one update of the pipeline (bronze -> silver -> gold).
+        - task_key: refresh_pipeline
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.flight_processing_pipeline.id}
+        # 2. Only if step 1 succeeded, re-run the dashboard's queries so it
+        #    shows the new gold data without anyone opening it.
+        - task_key: refresh_dashboard
+          depends_on:
+            - task_key: refresh_pipeline
+          dashboard_task:
+            dashboard_id: ${resources.dashboards.operational_dashboard.id}
+            warehouse_id: ${var.warehouse_id}
 
   dashboards:
     operational_dashboard:
       display_name: "Real-time Flight Operations"
-      # This points to a JSON definition of your dashboard
-      # You can export your current dashboard to this path
-      file_path: ./dashboards/flight_ops.json
+      # Exported from the workspace dashboard "Flight Data Analytics Dashboard".
+      # Its queries use bare table names (e.g. gold_flights_summary). These two
+      # settings say where to find them, so each target's dashboard reads the
+      # tables its own pipeline wrote.
+      file_path: ./dashboards/flight_ops.lvdash.json
       warehouse_id: ${var.warehouse_id}
+      dataset_catalog: workspace
+      dataset_schema: ${var.schema}
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://dbc-fd144a50-b50f.cloud.databricks.com
+    variables:
+      schema: flights_dev
+
+  
+  prod:
+    workspace:
+      host: https://dbc-fd144a50-b50f.cloud.databricks.com

@@ -12,7 +12,7 @@ def gold_flights_by_hour():
     - Average flight characteristics
     - Peak activity identification
     """
-    df = spark.read.table("silver_flights")
+    df = spark.read.table("silver_flight_events")
     
     return df.groupBy("hour_of_day").agg(
         count("*").alias("total_flights"),

@@ -1,0 +1,330 @@
+{
+  "datasets": [
+    {
+      "name": "flight_summary",
+      "displayName": "Flight Summary Stats",
+      "queryLines": [
+        "SELECT\n",
+        "  *\n",
+        "FROM\n",
+        "  gold_flights_summary"
+      ]
+    },
+    {
+      "name": "flights_by_country",
+      "displayName": "Flights by Country",
+      "queryLines": [
+        "SELECT\n",
+        "  *\n",
+        "FROM\n",
+        "  gold_flights_by_country\n",
+        "ORDER BY\n",
+        "  total_flights DESC\n",
+        "LIMIT 10"
+      ]
+    },
+    {
+      "name": "flights_by_hour",
+      "displayName": "Flights by Hour",
+      "queryLines": [
+        "SELECT\n",
+        "  *\n",
+        "FROM\n",
+        "  gold_flights_by_hour\n",
+        "ORDER BY\n",
+        "  hour_of_day"
+      ]
+    },
+    {
+      "name": "phase_distribution",
+      "displayName": "Flight Phase Distribution",
+      "queryLines": [
+        "SELECT\n",
+        "  'On Ground' as phase,\n",
+        "  flights_on_ground as count\n",
+        "FROM\n",
+        "  gold_flights_summary\n",
+        "UNION ALL\n",
+        "SELECT\n",
+        "  'Climbing' as phase,\n",
+        "  flights_climbing as count\n",
+        "FROM\n",
+        "  gold_flights_summary\n",
+        "UNION ALL\n",
+        "SELECT\n",
+        "  'Descending' as phase,\n",
+        "  flights_descending as count\n",
+        "FROM\n",
+        "  gold_flights_summary\n",
+        "UNION ALL\n",
+        "SELECT\n",
+        "  'Cruising' as phase,\n",
+        "  flights_cruising as count\n",
+        "FROM\n",
+        "  gold_flights_summary"
+      ]
+    },
+    {
+      "name": "ground_vs_airborne",
+      "displayName": "Ground vs Airborne",
+      "queryLines": [
+        "SELECT\n",
+        "  'On Ground' as status,\n",
+        "  flights_on_ground as count\n",
+        "FROM\n",
+        "  gold_flights_summary\n",
+        "UNION ALL\n",
+        "SELECT\n",
+        "  'Airborne' as status,\n",
+        "  (total_events - flights_on_ground) as count\n",
+        "FROM\n",
+        "  gold_flights_summary"
+      ]
+    },
+    {
+      "name": "phase_by_hour",
+      "displayName": "Flight Phase by Hour",
+      "queryLines": [
+        "SELECT\n",
+        "  hour_of_day,\n",
+        "  'Climbing' as phase,\n",
+        "  climbing_count as count\n",
+        "FROM\n",
+        "  gold_flights_by_hour\n",
+        "UNION ALL\n",
+        "SELECT\n",
+        "  hour_of_day,\n",
+        "  'Descending' as phase,\n",
+        "  descending_count as count\n",
+        "FROM\n",
+        "  gold_flights_by_hour\n",
+        "UNION ALL\n",
+        "SELECT\n",
+        "  hour_of_day,\n",
+        "  'Cruising' as phase,\n",
+        "  cruising_count as count\n",
+        "FROM\n",
+        "  gold_flights_by_hour\n",
+        "ORDER BY\n",
+        "  hour_of_day,\n",
+        "  phase"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "510fc166",
+      "displayName": "Page 1",
+      "layout": [
+        {
+          "widget": {
+            "name": "total_events_counter",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "flight_summary",
+                  "fields": [
+                    {
+                      "name": "total_events",
+                      "expression": "`total_events`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Total Events",
+                "showTitle": true
+              },
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "total_events",
+                  "displayName": "Total Events"
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 3,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "unique_aircraft_counter",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "flight_summary",
+                  "fields": [
+                    {
+                      "name": "unique_aircraft",
+                      "expression": "`unique_aircraft`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Unique Aircraft",
+                "showTitle": true
+              },
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "unique_aircraft",
+                  "displayName": "Unique Aircraft"
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 0,
+            "width": 3,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "countries_counter",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "flight_summary",
+                  "fields": [
+                    {
+                      "name": "countries_covered",
+                      "expression": "`countries_covered`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Countries Covered",
+                "showTitle": true
+              },
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "countries_covered",
+                  "displayName": "Countries"
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 3,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "avg_velocity_counter",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "flight_summary",
+                  "fields": [
+                    {
+                      "name": "avg_velocity_mps",
+                      "expression": "`avg_velocity_mps`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Avg Velocity (m/s)",
+                "showTitle": true
+              },
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg_velocity_mps",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    },
+                    "abbreviation": "none"
+                  },
+                  "displayName": "Avg Velocity"
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 0,
+            "width": 3,
+            "height": 4
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#F0F5FA",
+        "dark": "#0D1B2A"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#1B263B"
+      },
+      "widgetBorderColor": {
+        "light": "#D6E4F0",
+        "dark": "#415A77"
+      },
+      "fontColor": {
+        "light": "#1B263B",
+        "dark": "#E0E1DD"
+      },
+      "selectionColor": {
+        "light": "#2E86DE",
+        "dark": "#54A0FF"
+      },
+      "visualizationColors": [
+        "#2E86DE",
+        "#54A0FF",
+        "#0984E3",
+        "#6C5CE7",
+        "#74B9FF",
+        "#00B894",
+        "#0984E3",
+        "#A29BFE",
+        "#4A69BD",
+        "#3867D6"
+      ],
+      "widgetHeaderAlignment": "ALIGNMENT_UNSPECIFIED"
+    },
+    "applyModeEnabled": false
+  }
+}

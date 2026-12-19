@@ -12,7 +12,7 @@ def gold_flights_by_country():
     - Average velocity and altitude
     - Flight phase distribution
     """
-    df = spark.read.table("silver_flights")
+    df = spark.read.table("silver_flight_events")
     
     return df.groupBy("origin_country").agg(
         count("*").alias("total_flights"),
