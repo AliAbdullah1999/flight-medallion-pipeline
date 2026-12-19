@@ -49,7 +49,8 @@ Each layer has its own schema: `flights_bronze`, `flights_silver` and `flights_g
 
 ### Bronze
 
-Raw data with no changes.
+Raw data. No filtering or business logic here, the API source only converts
+types (epoch seconds to timestamps) and stamps the ingest time.
 
 | Table | Source |
 |---|---|
@@ -86,6 +87,9 @@ Built from `silver_flight_events`, so counts are position reports.
 | `gold_flights_by_country` | materialized view | the same per origin country |
 | `gold_flights_by_hour` | materialized view | the same per hour of day (UTC) |
 | `hourly_flight_stats` | streaming table | reports and average altitude in 1 hour windows, by phase and country |
+
+`hourly_flight_stats` uses a 2 hour watermark and only writes a window once it
+has closed, so on a daily schedule it trails the other tables by a run or two.
 
 ## Orchestration
 

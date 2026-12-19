@@ -52,7 +52,7 @@ DROP_RULES = {
 # these only show up in the pipeline's data quality tab, rows are kept
 WARN_RULES = {
     "has_callsign": "callsign IS NOT NULL",
-    "recent_contact": "last_contact IS NOT NULL",
+    "has_last_contact": "last_contact IS NOT NULL",
     "has_position_time": "time_position IS NOT NULL"
 }
 
