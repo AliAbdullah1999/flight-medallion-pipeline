@@ -15,7 +15,7 @@ def gold_flights_by_country():
     df = spark.read.table(f"{SILVER}.silver_flight_events")
 
     return df.groupBy("origin_country").agg(
-        count("*").alias("total_flights"),
+        count("*").alias("total_reports"),
         countDistinct("aircraft_id").alias("unique_aircraft"),
 
         avg("velocity").alias("avg_velocity_mps"),
@@ -29,4 +29,4 @@ def gold_flights_by_country():
         sum(when(col("flight_phase") == "climbing", 1).otherwise(0)).alias("climbing_count"),
         sum(when(col("flight_phase") == "descending", 1).otherwise(0)).alias("descending_count"),
         sum(when(col("flight_phase") == "cruising", 1).otherwise(0)).alias("cruising_count")
-    ).orderBy(col("total_flights").desc())
+    ).orderBy(col("total_reports").desc())

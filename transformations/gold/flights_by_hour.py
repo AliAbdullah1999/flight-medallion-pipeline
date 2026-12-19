@@ -15,7 +15,7 @@ def gold_flights_by_hour():
     df = spark.read.table(f"{SILVER}.silver_flight_events")
 
     return df.groupBy("hour_of_day").agg(
-        count("*").alias("total_flights"),
+        count("*").alias("total_reports"),
         countDistinct("aircraft_id").alias("unique_aircraft"),
         countDistinct("origin_country").alias("countries_active"),
 

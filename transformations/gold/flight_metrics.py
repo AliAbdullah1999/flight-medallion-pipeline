@@ -23,7 +23,7 @@ def hourly_flight_stats():
             col("origin_country")
         )
         .agg(
-            count("aircraft_id").alias("flight_count"),
+            count("aircraft_id").alias("report_count"),
             avg("geo_altitude").alias("avg_altitude")
         )
     )

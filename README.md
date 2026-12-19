@@ -5,8 +5,9 @@ from the [OpenSky Network](https://opensky-network.org/) API, cleans and
 deduplicates them, and serves aggregate tables to a dashboard. It runs on a
 daily schedule and is deployed from this repo with a Databricks Asset Bundle.
 
-**Stack:** Databricks (Free Edition), PySpark, Delta Lake, Lakeflow Declarative
-Pipelines, Auto Loader, Auto CDC, Lakeflow Jobs, Unity Catalog, AI/BI dashboards.
+**Stack:** Databricks (Free Edition), PySpark, Spark SQL, Delta Lake, Lakeflow
+Declarative Pipelines, Auto Loader, Auto CDC, Lakeflow Jobs, Unity Catalog,
+AI/BI dashboards.
 
 ## What it does
 
@@ -17,7 +18,7 @@ Pipelines, Auto Loader, Auto CDC, Lakeflow Jobs, Unity Catalog, AI/BI dashboards
   aircraft, using Auto CDC (Delta MERGE, SCD type 1)
 - Keeps the full history of position reports in a second, append only table
 - Enforces data quality with pipeline expectations
-- Builds gold tables for the dashboard
+- Builds gold tables for the dashboard, in PySpark and in SQL
 - Runs every morning as a Lakeflow Job, with an email if anything fails
 
 ## Architecture
@@ -38,11 +39,13 @@ flowchart LR
     se --> g1[gold_flights_summary]
     se --> g2[gold_flights_by_country]
     se --> g3[gold_flights_by_hour]
-    se --> g4[hourly_flight_stats]
+    se --> g4[gold_flights_by_phase]
+    se --> g5[hourly_flight_stats]
 
     g1 --> d[Dashboard]
     g2 --> d
     g3 --> d
+    g4 --> d
 ```
 
 Each layer has its own schema: `flights_bronze`, `flights_silver` and `flights_gold`.
@@ -79,13 +82,16 @@ Quality rules on both tables:
 
 ### Gold
 
-Built from `silver_flight_events`, so counts are position reports.
+Built from `silver_flight_events`. Counts are position reports, not flights:
+an aircraft seen in three snapshots counts three times, and `unique_aircraft`
+is there when you want it counted once.
 
 | Table | Type | What it holds |
 |---|---|---|
 | `gold_flights_summary` | materialized view | overall totals, velocity and altitude stats |
 | `gold_flights_by_country` | materialized view | the same per origin country |
 | `gold_flights_by_hour` | materialized view | the same per hour of day (UTC) |
+| `gold_flights_by_phase` | materialized view (SQL) | reports per flight phase and each phase's share of the total |
 | `hourly_flight_stats` | streaming table | reports and average altitude in 1 hour windows, by phase and country |
 
 `hourly_flight_stats` uses a 2 hour watermark and only writes a window once it
@@ -105,7 +111,7 @@ databricks.yml              pipeline, job, dashboard, schemas and targets
 transformations/
   bronze/                   OpenSky data source, CSV loader
   silver/                   cleaning, quality rules, both silver tables
-  gold/                     one file per gold table
+  gold/                     one file per gold table (four PySpark, one SQL)
 dashboards/                 dashboard definition
 Exploration/                notebook for looking at the tables
 ```

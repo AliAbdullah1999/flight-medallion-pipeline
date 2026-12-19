@@ -19,7 +19,7 @@
         "FROM\n",
         "  gold_flights_by_country\n",
         "ORDER BY\n",
-        "  total_flights DESC\n",
+        "  total_reports DESC\n",
         "LIMIT 10"
       ]
     },
@@ -40,28 +40,11 @@
       "displayName": "Flight Phase Distribution",
       "queryLines": [
         "SELECT\n",
-        "  'On Ground' as phase,\n",
-        "  flights_on_ground as count\n",
+        "  initcap(flight_phase) AS phase,\n",
+        "  total_reports AS count,\n",
+        "  pct_of_reports\n",
         "FROM\n",
-        "  gold_flights_summary\n",
-        "UNION ALL\n",
-        "SELECT\n",
-        "  'Climbing' as phase,\n",
-        "  flights_climbing as count\n",
-        "FROM\n",
-        "  gold_flights_summary\n",
-        "UNION ALL\n",
-        "SELECT\n",
-        "  'Descending' as phase,\n",
-        "  flights_descending as count\n",
-        "FROM\n",
-        "  gold_flights_summary\n",
-        "UNION ALL\n",
-        "SELECT\n",
-        "  'Cruising' as phase,\n",
-        "  flights_cruising as count\n",
-        "FROM\n",
-        "  gold_flights_summary"
+        "  gold_flights_by_phase"
       ]
     },
     {
@@ -70,13 +53,13 @@
       "queryLines": [
         "SELECT\n",
         "  'On Ground' as status,\n",
-        "  flights_on_ground as count\n",
+        "  reports_on_ground as count\n",
         "FROM\n",
         "  gold_flights_summary\n",
         "UNION ALL\n",
         "SELECT\n",
         "  'Airborne' as status,\n",
-        "  (total_events - flights_on_ground) as count\n",
+        "  (total_events - reports_on_ground) as count\n",
         "FROM\n",
         "  gold_flights_summary"
       ]
@@ -298,8 +281,8 @@
                       "expression": "`origin_country`"
                     },
                     {
-                      "name": "sum(total_flights)",
-                      "expression": "SUM(`total_flights`)"
+                      "name": "sum(total_reports)",
+                      "expression": "SUM(`total_reports`)"
                     }
                   ],
                   "disaggregated": false
@@ -311,7 +294,7 @@
               "widgetType": "bar",
               "encodings": {
                 "x": {
-                  "fieldName": "sum(total_flights)",
+                  "fieldName": "sum(total_reports)",
                   "scale": {
                     "type": "quantitative"
                   },
@@ -469,8 +452,8 @@
                       "expression": "`hour_of_day`"
                     },
                     {
-                      "name": "sum(total_flights)",
-                      "expression": "SUM(`total_flights`)"
+                      "name": "sum(total_reports)",
+                      "expression": "SUM(`total_reports`)"
                     }
                   ],
                   "disaggregated": false
@@ -489,7 +472,7 @@
                   "displayName": "Hour (UTC)"
                 },
                 "y": {
-                  "fieldName": "sum(total_flights)",
+                  "fieldName": "sum(total_reports)",
                   "scale": {
                     "type": "quantitative"
                   },

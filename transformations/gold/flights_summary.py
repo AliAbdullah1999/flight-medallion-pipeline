@@ -31,8 +31,8 @@ def gold_flights_summary():
         max("baro_altitude").alias("max_baro_altitude_m"),
         avg("baro_altitude").alias("avg_baro_altitude_m"),
 
-        sum(when(col("on_ground") == True, 1).otherwise(0)).alias("flights_on_ground"),
-        sum(when(col("flight_phase") == "climbing", 1).otherwise(0)).alias("flights_climbing"),
-        sum(when(col("flight_phase") == "descending", 1).otherwise(0)).alias("flights_descending"),
-        sum(when(col("flight_phase") == "cruising", 1).otherwise(0)).alias("flights_cruising")
+        sum(when(col("on_ground") == True, 1).otherwise(0)).alias("reports_on_ground"),
+        sum(when(col("flight_phase") == "climbing", 1).otherwise(0)).alias("reports_climbing"),
+        sum(when(col("flight_phase") == "descending", 1).otherwise(0)).alias("reports_descending"),
+        sum(when(col("flight_phase") == "cruising", 1).otherwise(0)).alias("reports_cruising")
     )
