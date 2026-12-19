@@ -1,21 +1,21 @@
 from pyspark import pipelines as dp
 from pyspark.sql.functions import col, count, avg, window
 
+# schema names come from the pipeline configuration in databricks.yml
+SILVER = spark.conf.get("flights.silver_schema")
+GOLD = spark.conf.get("flights.gold_schema")
+
+
 @dp.table(
-    comment="Gold layer: Hourly flight metrics and status aggregations",
+    name=f"{GOLD}.hourly_flight_stats",
+    comment="Reports and average altitude per hour, phase and country",
     table_properties={"quality": "gold"}
 )
 def hourly_flight_stats():
-    """
-    Aggregates flight data to show:
-    - Total flight count per hour
-    - Average altitude per flight phase
-    - Regional distribution
-    """
-    # Reads the append-only events table, so every position report is counted.
-    # (silver_flights is rewritten by MERGE and holds only the latest row per aircraft.)
+    # late data older than 2h is ignored, and a window only shows up
+    # once the watermark has passed it
     return (
-        spark.readStream.table("silver_flight_events")
+        spark.readStream.table(f"{SILVER}.silver_flight_events")
         .withWatermark("time_position", "2 hours")
         .groupBy(
             window(col("time_position"), "1 hour"),

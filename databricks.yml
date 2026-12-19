@@ -5,43 +5,59 @@ variables:
   warehouse_id:
     description: SQL warehouse the dashboard runs on
     default: c7e13cfddfead2b0 # Serverless Starter Warehouse
-  schema:
-    description: Schema in the workspace catalog that the pipeline writes to
-    default: default
+  catalog:
+    description: Unity Catalog catalog that holds the three layer schemas
+    default: workspace
 
 resources:
+  # one schema per layer. dev mode adds a dev_<user>_ prefix to these
+  schemas:
+    bronze:
+      catalog_name: ${var.catalog}
+      name: flights_bronze
+      comment: Raw flight data, exactly as ingested
+    silver:
+      catalog_name: ${var.catalog}
+      name: flights_silver
+      comment: Cleaned and validated flight data
+    gold:
+      catalog_name: ${var.catalog}
+      name: flights_gold
+      comment: Aggregated flight metrics for dashboards
+
   pipelines:
     flight_processing_pipeline:
       name: "Flight data pipeline"
-      catalog: workspace
-      schema: ${var.schema}
+      catalog: ${var.catalog}
+      # default only, every table sets its own schema from the config below
+      schema: ${resources.schemas.silver.name}
+      configuration:
+        flights.bronze_schema: ${resources.schemas.bronze.name}
+        flights.silver_schema: ${resources.schemas.silver.name}
+        flights.gold_schema: ${resources.schemas.gold.name}
       serverless: true
       photon: true
       continuous: false
       libraries:
-        # Every .py under transformations/ (bronze, silver, gold)
         - glob:
             include: ./transformations/**
 
   jobs:
     daily_flight_refresh:
       name: "Daily flight refresh"
-      # Every day at 07:00 Pakistan time. Quartz cron: sec min hour day month weekday.
+      # 7am PKT daily
       schedule:
         quartz_cron_expression: "0 0 7 * * ?"
         timezone_id: Asia/Karachi
         pause_status: UNPAUSED
-      # Email whoever deployed the bundle when a run fails.
       email_notifications:
         on_failure:
           - ${workspace.current_user.userName}
       tasks:
-        # 1. Run one update of the pipeline (bronze -> silver -> gold).
         - task_key: refresh_pipeline
           pipeline_task:
             pipeline_id: ${resources.pipelines.flight_processing_pipeline.id}
-        # 2. Only if step 1 succeeded, re-run the dashboard's queries so it
-        #    shows the new gold data without anyone opening it.
+        # refresh the dashboard once the pipeline is done
         - task_key: refresh_dashboard
           depends_on:
             - task_key: refresh_pipeline
@@ -52,14 +68,11 @@ resources:
   dashboards:
     operational_dashboard:
       display_name: "Real-time Flight Operations"
-      # Exported from the workspace dashboard "Flight Data Analytics Dashboard".
-      # Its queries use bare table names (e.g. gold_flights_summary). These two
-      # settings say where to find them, so each target's dashboard reads the
-      # tables its own pipeline wrote.
+      # queries in the json have no schema, it gets set here per target
       file_path: ./dashboards/flight_ops.lvdash.json
       warehouse_id: ${var.warehouse_id}
-      dataset_catalog: workspace
-      dataset_schema: ${var.schema}
+      dataset_catalog: ${var.catalog}
+      dataset_schema: ${resources.schemas.gold.name}
 
 targets:
   dev:
@@ -67,10 +80,7 @@ targets:
     default: true
     workspace:
       host: https://dbc-fd144a50-b50f.cloud.databricks.com
-    variables:
-      schema: flights_dev
 
-  
   prod:
     workspace:
       host: https://dbc-fd144a50-b50f.cloud.databricks.com

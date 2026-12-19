@@ -1,17 +1,17 @@
 from pyspark import pipelines as dp
 from pyspark.sql.functions import col, when, hour, current_timestamp
 
+# schema names come from the pipeline configuration in databricks.yml
+BRONZE = spark.conf.get("flights.bronze_schema")
 
-# ── Bronze: CSV ingestion via Auto Loader ──────────────────────────────
-# Reads CSV flight data files from a UC volume. Auto Loader handles
-# file discovery, schema inference, and exactly-once processing.
 
+# csv files dropped in the volume, picked up by auto loader
 @dp.table(
-    comment="Bronze layer: Raw flight data ingestion from CSV files via Auto Loader",
+    name=f"{BRONZE}.bronze_flights_csv",
+    comment="Raw flight data from CSV files (Auto Loader)",
     table_properties={"quality": "bronze"}
 )
 def bronze_flights_csv():
-    """Bronze layer CSV ingestion using Auto Loader."""
     return (
         spark.readStream.format("cloudFiles")
         .option("cloudFiles.format", "csv")
@@ -30,24 +30,16 @@ def bronze_flights_csv():
     )
 
 
-# ── Preprocessing temporary view (Auto CDC source) ────────────────────
-# Transforms raw CSV data to match the same schema as the API path's
-# flight_changes view, so both sources can MERGE into silver_flights.
-
+# same columns as flight_changes in silver/cleaned_flights.py so both
+# can be merged into the same silver tables
 @dp.temporary_view(
-    comment="Preprocessed CSV flight data with derived columns, serving as Auto CDC source"
+    comment="CSV flights reshaped to match flight_changes"
 )
 def flight_changes_csv():
-    """
-    Transforms raw CSV flight data:
-    - Adds time_ingest (current timestamp at processing time)
-    - Renames icao24 to aircraft_id
-    - Adds derived columns (flight_phase, hour_of_day)
-    Feeds into Auto CDC flow for MERGE-by-aircraft_id deduplication.
-    """
-    df = spark.readStream.table("bronze_flights_csv")
+    df = spark.readStream.table(f"{BRONZE}.bronze_flights_csv")
 
     return df.select(
+        # the csv has no ingest time so use now
         current_timestamp().alias("time_ingest"),
         col("icao24").alias("aircraft_id"),
         col("callsign"),
@@ -65,7 +57,6 @@ def flight_changes_csv():
         col("category"),
         col("squawk"),
         col("spi"),
-        # Derived columns (same logic as API path)
         when(col("on_ground") == True, "ground")
             .when(col("vertical_rate") > 1, "climbing")
             .when(col("vertical_rate") < -1, "descending")

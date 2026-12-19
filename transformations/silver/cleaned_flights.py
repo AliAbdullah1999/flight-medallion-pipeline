@@ -1,20 +1,16 @@
 from pyspark import pipelines as dp
 from pyspark.sql.functions import col, when, hour
 
+# schema names come from the pipeline configuration in databricks.yml
+BRONZE = spark.conf.get("flights.bronze_schema")
+SILVER = spark.conf.get("flights.silver_schema")
 
-# Step 1: Temporary view that preprocesses bronze data with derived columns.
-# This serves as the Auto CDC source — the preferred approach for source preprocessing.
+
 @dp.temporary_view(
-    comment="Preprocessed flight data with derived columns, serving as Auto CDC source"
+    comment="API flights with renamed and derived columns"
 )
 def flight_changes():
-    """
-    Transforms raw bronze flight data:
-    - Selects and renames columns (icao24 → aircraft_id)
-    - Adds derived columns (flight_phase, hour_of_day)
-    Feeds into Auto CDC flow for MERGE-by-aircraft_id deduplication.
-    """
-    df = spark.readStream.table("bronze_flights")
+    df = spark.readStream.table(f"{BRONZE}.bronze_flights")
 
     return df.select(
         col("time_ingest"),
@@ -34,7 +30,7 @@ def flight_changes():
         col("category"),
         col("squawk"),
         col("spi"),
-        # Derived columns
+        # vertical_rate is m/s, anything within +-1 counts as level flight
         when(col("on_ground") == True, "ground")
             .when(col("vertical_rate") > 1, "climbing")
             .when(col("vertical_rate") < -1, "descending")
@@ -43,8 +39,7 @@ def flight_changes():
     )
 
 
-# Data quality rules shared by both silver tables.
-# Failing a DROP rule removes the record; failing a WARN rule only logs it.
+# rows failing these get dropped
 DROP_RULES = {
     "valid_coordinates": "latitude IS NOT NULL AND longitude IS NOT NULL",
     "valid_latitude": "latitude BETWEEN -90 AND 90",
@@ -54,6 +49,7 @@ DROP_RULES = {
     "required_aircraft_id": "aircraft_id IS NOT NULL",
     "valid_country": "origin_country IS NOT NULL"
 }
+# these only show up in the pipeline's data quality tab, rows are kept
 WARN_RULES = {
     "has_callsign": "callsign IS NOT NULL",
     "recent_contact": "last_contact IS NOT NULL",
@@ -61,27 +57,18 @@ WARN_RULES = {
 }
 
 
-# Step 2: Create the target streaming table for cleaned, deduplicated flight data.
-# Expectations enforce data quality: invalid records are dropped before MERGE.
+# latest state per aircraft. SCD type 1, so an aircraft we've already seen
+# gets its row updated when a newer time_position comes in
 dp.create_streaming_table(
-    name="silver_flights",
-    comment="Silver layer: Cleaned flight data deduplicated by aircraft_id via Auto CDC MERGE",
+    name=f"{SILVER}.silver_flights",
+    comment="Current state of each aircraft, merged by aircraft_id",
     table_properties={"quality": "silver"},
     expect_all_or_drop=DROP_RULES,
     expect_all=WARN_RULES
 )
 
-
-# Step 3: Auto CDC flows — MERGE flight updates by aircraft_id, keeping latest state.
-# This implements Delta Lake MERGE operations and deduplication in one step:
-#   - New aircraft_id → INSERT into silver_flights
-#   - Existing aircraft_id with newer time_position → UPDATE (MERGE) in silver_flights
-# SCD Type 1: only current/latest state per aircraft is kept (no history rows).
-# Two flows feed the same target: one from the API source, one from CSV files.
-
-# Flow 1: API streaming source (OpenSky data source)
 dp.create_auto_cdc_flow(
-    target="silver_flights",
+    target=f"{SILVER}.silver_flights",
     source="flight_changes",
     keys=["aircraft_id"],
     sequence_by="time_position",
@@ -89,9 +76,8 @@ dp.create_auto_cdc_flow(
     name="api_cdc_flow"
 )
 
-# Flow 2: CSV file source (Auto Loader)
 dp.create_auto_cdc_flow(
-    target="silver_flights",
+    target=f"{SILVER}.silver_flights",
     source="flight_changes_csv",
     keys=["aircraft_id"],
     sequence_by="time_position",
@@ -100,24 +86,22 @@ dp.create_auto_cdc_flow(
 )
 
 
-# Step 4: Append-only history of every cleaned position report.
-# silver_flights keeps only the latest row per aircraft, so it cannot answer
-# "how many reports per hour / per country". The gold layer aggregates this
-# table instead. Same sources and quality rules as silver_flights, no MERGE.
+# full history, nothing overwritten. gold reads from here because
+# silver_flights only has one row per aircraft and the counts come out wrong
 dp.create_streaming_table(
-    name="silver_flight_events",
-    comment="Silver layer: Every cleaned flight position report, append-only (no deduplication)",
+    name=f"{SILVER}.silver_flight_events",
+    comment="Every cleaned position report, append only",
     table_properties={"quality": "silver"},
     expect_all_or_drop=DROP_RULES,
     expect_all=WARN_RULES
 )
 
 
-@dp.append_flow(target="silver_flight_events", name="api_events_flow")
+@dp.append_flow(target=f"{SILVER}.silver_flight_events", name="api_events_flow")
 def api_events_flow():
     return spark.readStream.table("flight_changes")
 
 
-@dp.append_flow(target="silver_flight_events", name="csv_events_flow")
+@dp.append_flow(target=f"{SILVER}.silver_flight_events", name="csv_events_flow")
 def csv_events_flow():
     return spark.readStream.table("flight_changes_csv")
